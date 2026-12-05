@@ -1,7 +1,7 @@
 import os
 import sqlite3
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
-from telegram.ext import Application, CommandHandler, CallbackQueryHandler, MessageHandler, ChannelPostHandler, filters, ContextTypes
+from telegram.ext import Application, CommandHandler, CallbackQueryHandler, MessageHandler, TypeHandler, filters, ContextTypes
 
 TOKEN = os.getenv("BOT_TOKEN")
 DB = "lectures.db"
@@ -101,50 +101,42 @@ def extract_file(msg):
         return msg.video_note.file_id, "video"
     return None, None
 
-async def on_channel_post(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    post = update.channel_post
-    print("📩 وصل منشور قناة")
-    if not post:
+async def on_any_update(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    # 1 - منشور قناة
+    msg = None
+    is_channel = False
+    if update.channel_post:
+        msg = update.channel_post
+        is_channel = True
+    elif update.message:
+        msg = update.message
+    else:
         return
-    file_id, file_type = extract_file(post)
-    if not file_id:
-        return
-    subject = get_subject_from_title(post.chat.title or "")
-    title = (post.caption or "محاضرة بدون اسم").split("\n")[0].strip()
-    save_lecture(subject, title, file_id, file_type)
-    print(f"✅ محاضرة قناة: {title}")
-
-async def on_group_or_private(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    msg = update.message
-    if not msg:
-        return
-    # تجاهل رسائل البوت نفسه
     if msg.from_user and msg.from_user.is_bot:
         return
     file_id, file_type = extract_file(msg)
     if not file_id:
         return
-    print(f"📩 وصل فيديو من {msg.chat.type} - {msg.chat.title}")
+    print(f"📩 وصل فيديو من {'قناة' if is_channel else msg.chat.type} - {msg.chat.title}")
     if msg.chat.type == "private":
         subject = "admin"
     else:
-        # مجموعة - نحدد المادة من اسم المجموعة
         subject = get_subject_from_title(msg.chat.title or "")
     title = (msg.caption or "محاضرة بدون اسم").split("\n")[0].strip()
     save_lecture(subject, title, file_id, file_type)
-    try:
-        await msg.reply_text(f"✅ اتحفظت في {SUBJECT_NAMES[subject]}: {title}")
-    except:
-        pass
-    print(f"✅ محاضرة مجموعة: {title}")
+    print(f"✅ اتحفظت: {title} في {subject}")
+    if not is_channel:
+        try:
+            await msg.reply_text(f"✅ اتحفظت في {SUBJECT_NAMES[subject]}: {title}")
+        except:
+            pass
 
 def main():
     init_db()
     app = Application.builder().token(TOKEN).build()
     app.add_handler(CommandHandler("start", start))
     app.add_handler(CallbackQueryHandler(buttons))
-    app.add_handler(ChannelPostHandler(on_channel_post))
-    app.add_handler(MessageHandler((filters.VIDEO | filters.Document.ALL | filters.ANIMATION | filters.VIDEO_NOTE) & ~filters.COMMAND, on_group_or_private))
+    app.add_handler(TypeHandler(Update, on_any_update))
     print("Bot Auto is running...")
     app.run_polling()
 
