@@ -1,21 +1,22 @@
 import os
 import sqlite3
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
-from telegram.ext import Application, CommandHandler, CallbackQueryHandler, MessageHandler, filters, ContextTypes
+from telegram.ext import Application, CommandHandler, CallbackQueryHandler, ChannelPostHandler, ContextTypes
 
 TOKEN = os.getenv("BOT_TOKEN")
 DB = "lectures.db"
 
-# ربط اسم القناة بالمادة - تلقائي
 def get_subject_from_title(title):
-    title = title.lower()
-    if "ادارة" in title or "إدارة" in title:
+    if not title:
         return "admin"
-    if "اتصال" in title:
+    t = title.lower()
+    if "ادارة" in t or "إدارة" in t or "اداره" in t:
+        return "admin"
+    if "اتصال" in t:
         return "communication"
-    if "انجليزي" in title or "english" in title:
+    if "انجليزي" in t or "english" in t:
         return "english"
-    return None
+    return "admin"
 
 SUBJECT_NAMES = {
     "admin": "مبادئ الإدارة",
@@ -23,7 +24,6 @@ SUBJECT_NAMES = {
     "english": "اللغة الإنجليزية"
 }
 
-# قاعدة البيانات
 def init_db():
     conn = sqlite3.connect(DB)
     conn.execute("CREATE TABLE IF NOT EXISTS lectures (id INTEGER PRIMARY KEY AUTOINCREMENT, subject TEXT, title TEXT, file_id TEXT)")
@@ -50,12 +50,10 @@ def get_lecture(lec_id):
     conn.close()
     return row
 
-# /start
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     keyboard = [[InlineKeyboardButton("📚 المواد الدراسية", callback_data="materials")]]
     await update.message.reply_text("أهلا بيك في بوت كلية علوم الحاسوب 💻\nاختر:", reply_markup=InlineKeyboardMarkup(keyboard))
 
-# الأزرار
 async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     await query.answer()
@@ -76,11 +74,9 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if not lectures:
             await query.edit_message_text(f"📚 {SUBJECT_NAMES[subject]}\n\nلسه ما في محاضرات.")
             return
-        
         keyboard = []
         for i, (lec_id, title, file_id) in enumerate(lectures, 1):
             keyboard.append([InlineKeyboardButton(f"{i}/ {title}", callback_data=f"lec_{lec_id}")])
-        
         keyboard.append([InlineKeyboardButton("🔙 رجوع", callback_data="materials")])
         await query.edit_message_text(f"📚 {SUBJECT_NAMES[subject]}:", reply_markup=InlineKeyboardMarkup(keyboard))
         return
@@ -93,23 +89,22 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await context.bot.send_video(chat_id=query.message.chat_id, video=file_id, caption=f"🎬 {title}")
         return
 
-# لما تنزل فيديو في القناة - تلقائي
 async def on_channel_post(update: Update, context: ContextTypes.DEFAULT_TYPE):
     post = update.channel_post
-    if not post or not post.video:
+    print(f"📩 وصل منشور من القناة")
+    if not post:
+        print("post فاضي")
         return
-    
+    print(f"اسم القناة: {post.chat.title}")
+    print(f"فيهو فيديو؟ {bool(post.video)} - فيهو ملف؟ {bool(post.document)}")
+    if not post.video and not post.document:
+        print("المنشور ما فيهو فيديو")
+        return
     channel_title = post.chat.title or ""
     subject = get_subject_from_title(channel_title)
-    if not subject:
-        print(f"قناة ما معروفة: {channel_title}")
-        return
-
-    # اول سطر من الكابشن هو اسم المحاضرة
     caption = post.caption or "محاضرة بدون اسم"
     title = caption.split("\n")[0].strip()
-    file_id = post.video.file_id
-    
+    file_id = post.video.file_id if post.video else post.document.file_id
     save_lecture(subject, title, file_id)
     print(f"✅ محاضرة جديدة في {subject}: {title}")
 
@@ -118,7 +113,7 @@ def main():
     app = Application.builder().token(TOKEN).build()
     app.add_handler(CommandHandler("start", start))
     app.add_handler(CallbackQueryHandler(buttons))
-    app.add_handler(MessageHandler(filters.UpdateType.CHANNEL_POST, on_channel_post))
+    app.add_handler(ChannelPostHandler(on_channel_post))
     print("Bot Auto is running...")
     app.run_polling()
 
