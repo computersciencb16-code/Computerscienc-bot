@@ -1,24 +1,57 @@
 import os
-import telebot
+from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
+from telegram.ext import ApplicationBuilder, CommandHandler, CallbackQueryHandler, ContextTypes
 
-TOKEN = os.getenv("BOT_TOKEN")
-bot = telebot.TeleBot(TOKEN)
+# روابط القنوات - غيرها بروابطك الحقيقية بعدين
+CHANNELS = {
+    "admin": "https://t.me/xxxx_admin",
+    "communication": "https://t.me/xxxx_communication",
+    "english": "https://t.me/xxxx_english",
+}
 
-@bot.message_handler(commands=['start'])
-def start(message):
-    bot.reply_to(message, "اهلا بيك في بوت علوم الحاسوب! 💻\nاكتب /help عشان تشوف الاوامر")
+async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    keyboard = [
+        [InlineKeyboardButton("📚 قنوات المحاضرات", callback_data="lectures")],
+        [InlineKeyboardButton("📖 مبادئ الإدارة", url=CHANNELS["admin"])],
+        [InlineKeyboardButton("🗣️ مهارات الاتصال", url=CHANNELS["communication"])],
+        [InlineKeyboardButton("🇬🇧 لغة إنجليزية", url=CHANNELS["english"])],
+    ]
+    reply_markup = InlineKeyboardMarkup(keyboard)
+    await update.message.reply_text(
+        "اهلا بيك في بوت علوم الحاسوب 🎓\n\nاختار المادة عشان تدخل قناة محاضراتها:",
+        reply_markup=reply_markup
+    )
 
-@bot.message_handler(commands=['help'])
-def help_cmd(message):
-    bot.reply_to(message, "الاوامر المتاحة:\n/start - البداية\n/help - المساعدة\n/quiz - سؤال")
+async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    query = update.callback_query
+    await query.answer()
+    if query.data == "lectures":
+        keyboard = [
+            [InlineKeyboardButton("📖 مبادئ الإدارة", url=CHANNELS["admin"])],
+            [InlineKeyboardButton("🗣️ مهارات الاتصال", url=CHANNELS["communication"])],
+            [InlineKeyboardButton("🇬🇧 لغة إنجليزية", url=CHANNELS["english"])],
+            [InlineKeyboardButton("🔙 رجوع", callback_data="back")],
+        ]
+        await query.edit_message_text(
+            "📚 قنوات المحاضرات - اختار المادة:",
+            reply_markup=InlineKeyboardMarkup(keyboard)
+        )
+    elif query.data == "back":
+        keyboard = [
+            [InlineKeyboardButton("📚 قنوات المحاضرات", callback_data="lectures")],
+        ]
+        await query.edit_message_text(
+            "اهلا بيك في بوت علوم الحاسوب 🎓",
+            reply_markup=InlineKeyboardMarkup(keyboard)
+        )
 
-@bot.message_handler(commands=['quiz'])
-def quiz(message):
-    bot.reply_to(message, "سؤال: ما هي لغة البرمجة المستخدمة في الذكاء الاصطناعي؟\nA) Python\nB) HTML\nC) CSS")
+def main():
+    token = os.getenv("BOT_TOKEN")
+    app = ApplicationBuilder().token(token).build()
+    app.add_handler(CommandHandler("start", start))
+    app.add_handler(CallbackQueryHandler(button_handler))
+    print("Bot is running...")
+    app.run_polling()
 
-@bot.message_handler(func=lambda m: True)
-def echo(message):
-    bot.reply_to(message, f"وصلتني رسالتك: {message.text}")
-
-print("Bot is running...")
-bot.infinity_polling()
+if __name__ == "__main__":
+    main()
