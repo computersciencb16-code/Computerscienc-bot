@@ -26,13 +26,18 @@ SUBJECT_NAMES = {
 
 def init_db():
     conn = sqlite3.connect(DB)
-    conn.execute("CREATE TABLE IF NOT EXISTS lectures (id INTEGER PRIMARY KEY AUTOINCREMENT, subject TEXT, title TEXT, file_id TEXT)")
+    conn.execute("CREATE TABLE IF NOT EXISTS lectures (id INTEGER PRIMARY KEY AUTOINCREMENT, subject TEXT, title TEXT, file_id TEXT, file_type TEXT DEFAULT 'video')")
+    # لو الجدول قديم وما فيهو عمود file_type، ضيفو
+    try:
+        conn.execute("ALTER TABLE lectures ADD COLUMN file_type TEXT DEFAULT 'video'")
+    except:
+        pass
     conn.commit()
     conn.close()
 
-def save_lecture(subject, title, file_id):
+def save_lecture(subject, title, file_id, file_type="video"):
     conn = sqlite3.connect(DB)
-    conn.execute("INSERT INTO lectures (subject, title, file_id) VALUES (?,?,?)", (subject, title, file_id))
+    conn.execute("INSERT INTO lectures (subject, title, file_id, file_type) VALUES (?,?,?,?)", (subject, title, file_id, file_type))
     conn.commit()
     conn.close()
 
@@ -45,7 +50,7 @@ def get_lectures(subject):
 
 def get_lecture(lec_id):
     conn = sqlite3.connect(DB)
-    cur = conn.execute("SELECT title, file_id FROM lectures WHERE id=?", (lec_id,))
+    cur = conn.execute("SELECT title, file_id, file_type FROM lectures WHERE id=?", (lec_id,))
     row = cur.fetchone()
     conn.close()
     return row
@@ -82,8 +87,17 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
         lec_id = int(data.replace("lec_", ""))
         lec = get_lecture(lec_id)
         if lec:
-            title, file_id = lec
-            await context.bot.send_video(chat_id=query.message.chat_id, video=file_id, caption=f"🎬 {title}")
+            title, file_id, file_type = lec
+            try:
+                if file_type == "animation":
+                    await context.bot.send_animation(chat_id=query.message.chat_id, animation=file_id, caption=f"🎬 {title}")
+                elif file_type == "document":
+                    await context.bot.send_document(chat_id=query.message.chat_id, document=file_id, caption=f"🎬 {title}")
+                else:
+                    await context.bot.send_video(chat_id=query.message.chat_id, video=file_id, caption=f"🎬 {title}")
+            except:
+                # لو فشل كفيديو، جرب كملف
+                await context.bot.send_document(chat_id=query.message.chat_id, document=file_id, caption=f"🎬 {title}")
         return
 
 async def on_channel_post(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -92,16 +106,33 @@ async def on_channel_post(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not post:
         return
     print(f"اسم القناة: {post.chat.title}")
-    if not post.video and not post.document:
+    print(f"video={bool(post.video)} doc={bool(post.document)} anim={bool(post.animation)} note={bool(post.video_note)}")
+
+    file_id = None
+    file_type = "video"
+    if post.video:
+        file_id = post.video.file_id
+        file_type = "video"
+    elif post.document:
+        file_id = post.document.file_id
+        file_type = "document"
+    elif post.animation:
+        file_id = post.animation.file_id
+        file_type = "animation"
+    elif post.video_note:
+        file_id = post.video_note.file_id
+        file_type = "video"
+
+    if not file_id:
         print("المنشور ما فيهو فيديو")
         return
+
     channel_title = post.chat.title or ""
     subject = get_subject_from_title(channel_title)
     caption = post.caption or "محاضرة بدون اسم"
     title = caption.split("\n")[0].strip()
-    file_id = post.video.file_id if post.video else post.document.file_id
-    save_lecture(subject, title, file_id)
-    print(f"✅ محاضرة جديدة في {subject}: {title}")
+    save_lecture(subject, title, file_id, file_type)
+    print(f"✅ محاضرة جديدة في {subject}: {title} نوعها {file_type}")
 
 def main():
     init_db()
