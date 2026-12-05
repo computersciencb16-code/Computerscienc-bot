@@ -1,7 +1,7 @@
 import os
 import sqlite3
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
-from telegram.ext import Application, CommandHandler, CallbackQueryHandler, ChannelPostHandler, ContextTypes
+from telegram.ext import Application, CommandHandler, CallbackQueryHandler, MessageHandler, filters, ContextTypes
 
 TOKEN = os.getenv("BOT_TOKEN")
 DB = "lectures.db"
@@ -58,7 +58,6 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     await query.answer()
     data = query.data
-
     if data == "materials":
         keyboard = [
             [InlineKeyboardButton("📘 مبادئ الإدارة", callback_data="subject_admin")],
@@ -67,7 +66,6 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
         ]
         await query.edit_message_text("اختر المادة:", reply_markup=InlineKeyboardMarkup(keyboard))
         return
-
     if data.startswith("subject_"):
         subject = data.replace("subject_", "")
         lectures = get_lectures(subject)
@@ -80,7 +78,6 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
         keyboard.append([InlineKeyboardButton("🔙 رجوع", callback_data="materials")])
         await query.edit_message_text(f"📚 {SUBJECT_NAMES[subject]}:", reply_markup=InlineKeyboardMarkup(keyboard))
         return
-
     if data.startswith("lec_"):
         lec_id = int(data.replace("lec_", ""))
         lec = get_lecture(lec_id)
@@ -93,10 +90,8 @@ async def on_channel_post(update: Update, context: ContextTypes.DEFAULT_TYPE):
     post = update.channel_post
     print(f"📩 وصل منشور من القناة")
     if not post:
-        print("post فاضي")
         return
     print(f"اسم القناة: {post.chat.title}")
-    print(f"فيهو فيديو؟ {bool(post.video)} - فيهو ملف؟ {bool(post.document)}")
     if not post.video and not post.document:
         print("المنشور ما فيهو فيديو")
         return
@@ -113,7 +108,7 @@ def main():
     app = Application.builder().token(TOKEN).build()
     app.add_handler(CommandHandler("start", start))
     app.add_handler(CallbackQueryHandler(buttons))
-    app.add_handler(ChannelPostHandler(on_channel_post))
+    app.add_handler(MessageHandler(filters.UpdateType.CHANNEL_POST, on_channel_post))
     print("Bot Auto is running...")
     app.run_polling()
 
