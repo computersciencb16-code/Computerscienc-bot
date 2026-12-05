@@ -102,7 +102,6 @@ def extract_file(msg):
     return None, None
 
 async def on_any_update(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    # 1 - منشور قناة
     msg = None
     is_channel = False
     if update.channel_post:
