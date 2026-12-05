@@ -4,48 +4,28 @@ import os
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import ApplicationBuilder, CommandHandler, CallbackQueryHandler, ContextTypes
 
-# روابط القنوات - غيرها بروابطك الحقيقية بعدين
+# روابط القنوات الحقيقية
 CHANNELS = {
-    "admin": "https://t.me/xxxx_admin",
-    "communication": "https://t.me/xxxx_communication",
-    "english": "https://t.me/xxxx_english",
+    "admin": "https://t.me/+1wyWcGzbQGAzMjg8",
+    "communication": "https://t.me/+d1bV1h3Gezc0MzZk",
+    "english": "https://t.me/+09ksA--5J30zODg0",
 }
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     keyboard = [
-        [InlineKeyboardButton("📚 قنوات المحاضرات", callback_data="lectures")],
         [InlineKeyboardButton("📖 مبادئ الإدارة", url=CHANNELS["admin"])],
         [InlineKeyboardButton("🗣️ مهارات الاتصال", url=CHANNELS["communication"])],
-        [InlineKeyboardButton("🇬🇧 لغة إنجليزية", url=CHANNELS["english"])],
+        [InlineKeyboardButton("🇬🇧 اللغة الإنجليزية", url=CHANNELS["english"])],
     ]
     reply_markup = InlineKeyboardMarkup(keyboard)
     await update.message.reply_text(
-        "اهلا بيك في بوت علوم الحاسوب 🎓\n\nاختار المادة عشان تدخل قناة محاضراتها:",
+        "اهلا بيك في بوت علوم الحاسوب 🎓\n\n📚 قنوات المحاضرات - اختار المادة:",
         reply_markup=reply_markup
     )
 
 async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     await query.answer()
-    if query.data == "lectures":
-        keyboard = [
-            [InlineKeyboardButton("📖 مبادئ الإدارة", url=CHANNELS["admin"])],
-            [InlineKeyboardButton("🗣️ مهارات الاتصال", url=CHANNELS["communication"])],
-            [InlineKeyboardButton("🇬🇧 لغة إنجليزية", url=CHANNELS["english"])],
-            [InlineKeyboardButton("🔙 رجوع", callback_data="back")],
-        ]
-        await query.edit_message_text(
-            "📚 قنوات المحاضرات - اختار المادة:",
-            reply_markup=InlineKeyboardMarkup(keyboard)
-        )
-    elif query.data == "back":
-        keyboard = [
-            [InlineKeyboardButton("📚 قنوات المحاضرات", callback_data="lectures")],
-        ]
-        await query.edit_message_text(
-            "اهلا بيك في بوت علوم الحاسوب 🎓",
-            reply_markup=InlineKeyboardMarkup(keyboard)
-        )
 
 def main():
     token = os.getenv("BOT_TOKEN")
