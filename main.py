@@ -1,7 +1,7 @@
 import os
 import sqlite3
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
-from telegram.ext import Application, CommandHandler, CallbackQueryHandler, MessageHandler, filters, ContextTypes
+from telegram.ext import Application, CommandHandler, CallbackQueryHandler, MessageHandler, ChannelPostHandler, filters, ContextTypes
 
 TOKEN = os.getenv("BOT_TOKEN")
 DB = "lectures.db"
@@ -10,7 +10,7 @@ def get_subject_from_title(title):
     if not title:
         return "admin"
     t = title.lower()
-    if "ادارة" in t or "إدارة" in t or "اداره" in t:
+    if "ادارة" in t or "إدارة" in t:
         return "admin"
     if "اتصال" in t:
         return "communication"
@@ -18,16 +18,11 @@ def get_subject_from_title(title):
         return "english"
     return "admin"
 
-SUBJECT_NAMES = {
-    "admin": "مبادئ الإدارة",
-    "communication": "مهارات الاتصال",
-    "english": "اللغة الإنجليزية"
-}
+SUBJECT_NAMES = {"admin": "مبادئ الإدارة", "communication": "مهارات الاتصال", "english": "اللغة الإنجليزية"}
 
 def init_db():
     conn = sqlite3.connect(DB)
     conn.execute("CREATE TABLE IF NOT EXISTS lectures (id INTEGER PRIMARY KEY AUTOINCREMENT, subject TEXT, title TEXT, file_id TEXT, file_type TEXT DEFAULT 'video')")
-    # لو الجدول قديم وما فيهو عمود file_type، ضيفو
     try:
         conn.execute("ALTER TABLE lectures ADD COLUMN file_type TEXT DEFAULT 'video'")
     except:
@@ -64,11 +59,7 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await query.answer()
     data = query.data
     if data == "materials":
-        keyboard = [
-            [InlineKeyboardButton("📘 مبادئ الإدارة", callback_data="subject_admin")],
-            [InlineKeyboardButton("📗 مهارات الاتصال", callback_data="subject_communication")],
-            [InlineKeyboardButton("📙 اللغة الإنجليزية", callback_data="subject_english")],
-        ]
+        keyboard = [[InlineKeyboardButton("📘 مبادئ الإدارة", callback_data="subject_admin")],[InlineKeyboardButton("📗 مهارات الاتصال", callback_data="subject_communication")],[InlineKeyboardButton("📙 اللغة الإنجليزية", callback_data="subject_english")]]
         await query.edit_message_text("اختر المادة:", reply_markup=InlineKeyboardMarkup(keyboard))
         return
     if data.startswith("subject_"):
@@ -96,50 +87,64 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 else:
                     await context.bot.send_video(chat_id=query.message.chat_id, video=file_id, caption=f"🎬 {title}")
             except:
-                # لو فشل كفيديو، جرب كملف
                 await context.bot.send_document(chat_id=query.message.chat_id, document=file_id, caption=f"🎬 {title}")
         return
 
+def extract_file(msg):
+    if msg.video:
+        return msg.video.file_id, "video"
+    if msg.document:
+        return msg.document.file_id, "document"
+    if msg.animation:
+        return msg.animation.file_id, "animation"
+    if msg.video_note:
+        return msg.video_note.file_id, "video"
+    return None, None
+
 async def on_channel_post(update: Update, context: ContextTypes.DEFAULT_TYPE):
     post = update.channel_post
-    print(f"📩 وصل منشور من القناة")
+    print("📩 وصل منشور قناة")
     if not post:
         return
-    print(f"اسم القناة: {post.chat.title}")
-    print(f"video={bool(post.video)} doc={bool(post.document)} anim={bool(post.animation)} note={bool(post.video_note)}")
-
-    file_id = None
-    file_type = "video"
-    if post.video:
-        file_id = post.video.file_id
-        file_type = "video"
-    elif post.document:
-        file_id = post.document.file_id
-        file_type = "document"
-    elif post.animation:
-        file_id = post.animation.file_id
-        file_type = "animation"
-    elif post.video_note:
-        file_id = post.video_note.file_id
-        file_type = "video"
-
+    file_id, file_type = extract_file(post)
     if not file_id:
-        print("المنشور ما فيهو فيديو")
         return
-
-    channel_title = post.chat.title or ""
-    subject = get_subject_from_title(channel_title)
-    caption = post.caption or "محاضرة بدون اسم"
-    title = caption.split("\n")[0].strip()
+    subject = get_subject_from_title(post.chat.title or "")
+    title = (post.caption or "محاضرة بدون اسم").split("\n")[0].strip()
     save_lecture(subject, title, file_id, file_type)
-    print(f"✅ محاضرة جديدة في {subject}: {title} نوعها {file_type}")
+    print(f"✅ محاضرة قناة: {title}")
+
+async def on_group_or_private(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    msg = update.message
+    if not msg:
+        return
+    # تجاهل رسائل البوت نفسه
+    if msg.from_user and msg.from_user.is_bot:
+        return
+    file_id, file_type = extract_file(msg)
+    if not file_id:
+        return
+    print(f"📩 وصل فيديو من {msg.chat.type} - {msg.chat.title}")
+    if msg.chat.type == "private":
+        subject = "admin"
+    else:
+        # مجموعة - نحدد المادة من اسم المجموعة
+        subject = get_subject_from_title(msg.chat.title or "")
+    title = (msg.caption or "محاضرة بدون اسم").split("\n")[0].strip()
+    save_lecture(subject, title, file_id, file_type)
+    try:
+        await msg.reply_text(f"✅ اتحفظت في {SUBJECT_NAMES[subject]}: {title}")
+    except:
+        pass
+    print(f"✅ محاضرة مجموعة: {title}")
 
 def main():
     init_db()
     app = Application.builder().token(TOKEN).build()
     app.add_handler(CommandHandler("start", start))
     app.add_handler(CallbackQueryHandler(buttons))
-    app.add_handler(MessageHandler(filters.UpdateType.CHANNEL_POST, on_channel_post))
+    app.add_handler(ChannelPostHandler(on_channel_post))
+    app.add_handler(MessageHandler((filters.VIDEO | filters.Document.ALL | filters.ANIMATION | filters.VIDEO_NOTE) & ~filters.COMMAND, on_group_or_private))
     print("Bot Auto is running...")
     app.run_polling()
 
