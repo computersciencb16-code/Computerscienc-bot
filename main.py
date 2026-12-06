@@ -19,16 +19,34 @@ def get_subject_from_title(title):
         return "english"
     return "admin"
 
+def get_category_from_title(title):
+    if not title:
+        return "lecture"
+    t = title.lower()
+    if "شيت" in t or "sheet" in t or "ملخص" in t or "سلايد" in t:
+        return "sheet"
+    if "مرجع" in t or "كتاب" in t or "reference" in t or "book" in t:
+        return "reference"
+    if "امتحان" in t or "إمتحان" in t or "اختبار" in t or "exam" in t or "test" in t or "quiz" in t:
+        return "exam"
+    return "lecture"
+
 SUBJECT_NAMES = {"admin": "مبادئ الإدارة", "communication": "مهارات الاتصال", "english": "اللغة الإنجليزية"}
+CATEGORY_NAMES = {"lecture": "🎬 محاضرات", "sheet": "📄 شيتات", "reference": "📚 مراجع", "exam": "📝 امتحانات"}
+CATEGORY_EMOJI = {"lecture": "🎬", "sheet": "📄", "reference": "📚", "exam": "📝"}
 
 def init_db():
     conn = sqlite3.connect(DB)
-    conn.execute("CREATE TABLE IF NOT EXISTS lectures (id INTEGER PRIMARY KEY AUTOINCREMENT, subject TEXT, title TEXT, file_id TEXT, file_type TEXT DEFAULT 'video')")
-    conn.execute("CREATE TABLE IF NOT EXISTS users (user_id INTEGER PRIMARY KEY, username TEXT, first_name TEXT)")
+    conn.execute("CREATE TABLE IF NOT EXISTS lectures (id INTEGER PRIMARY KEY AUTOINCREMENT, subject TEXT, title TEXT, file_id TEXT, file_type TEXT DEFAULT 'video', category TEXT DEFAULT 'lecture')")
     try:
         conn.execute("ALTER TABLE lectures ADD COLUMN file_type TEXT DEFAULT 'video'")
     except:
         pass
+    try:
+        conn.execute("ALTER TABLE lectures ADD COLUMN category TEXT DEFAULT 'lecture'")
+    except:
+        pass
+    conn.execute("CREATE TABLE IF NOT EXISTS users (user_id INTEGER PRIMARY KEY, username TEXT, first_name TEXT)")
     conn.commit()
     conn.close()
 
@@ -48,22 +66,25 @@ def get_users():
 def get_users_count():
     return len(get_users())
 
-def save_lecture(subject, title, file_id, file_type="video"):
+def save_lecture(subject, title, file_id, file_type="video", category="lecture"):
     conn = sqlite3.connect(DB)
-    conn.execute("INSERT INTO lectures (subject, title, file_id, file_type) VALUES (?,?,?,?)", (subject, title, file_id, file_type))
+    conn.execute("INSERT INTO lectures (subject, title, file_id, file_type, category) VALUES (?,?,?,?,?)", (subject, title, file_id, file_type, category))
     conn.commit()
     conn.close()
 
-def get_lectures(subject):
+def get_lectures(subject, category=None):
     conn = sqlite3.connect(DB)
-    cur = conn.execute("SELECT id, title, file_id FROM lectures WHERE subject=? ORDER BY id", (subject,))
+    if category:
+        cur = conn.execute("SELECT id, title, file_id FROM lectures WHERE subject=? AND category=? ORDER BY id", (subject, category))
+    else:
+        cur = conn.execute("SELECT id, title, file_id FROM lectures WHERE subject=? ORDER BY id", (subject,))
     rows = cur.fetchall()
     conn.close()
     return rows
 
 def get_lecture(lec_id):
     conn = sqlite3.connect(DB)
-    cur = conn.execute("SELECT title, file_id, file_type FROM lectures WHERE id=?", (lec_id,))
+    cur = conn.execute("SELECT title, file_id, file_type, category FROM lectures WHERE id=?", (lec_id,))
     row = cur.fetchone()
     conn.close()
     return row
@@ -110,38 +131,54 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
     if data.startswith("subject_"):
         subject = data.replace("subject_", "")
-        lectures = get_lectures(subject)
+        keyboard = [
+            [InlineKeyboardButton("🎬 محاضرات", callback_data=f"cat_{subject}_lecture")],
+            [InlineKeyboardButton("📄 شيتات", callback_data=f"cat_{subject}_sheet")],
+            [InlineKeyboardButton("📚 مراجع", callback_data=f"cat_{subject}_reference")],
+            [InlineKeyboardButton("📝 امتحانات", callback_data=f"cat_{subject}_exam")],
+            [InlineKeyboardButton("🔙 رجوع", callback_data="materials")]
+        ]
+        await query.edit_message_text(f"📚 {SUBJECT_NAMES[subject]}\n\nاختر القسم:", reply_markup=InlineKeyboardMarkup(keyboard))
+        return
+    if data.startswith("cat_"):
+        # cat_admin_lecture
+        parts = data.replace("cat_", "").rsplit("_", 1)
+        subject, category = parts[0], parts[1]
+        lectures = get_lectures(subject, category)
         if not lectures:
-            await query.edit_message_text(f"📚 {SUBJECT_NAMES[subject]}\n\nلسه ما في محاضرات.")
+            keyboard = [[InlineKeyboardButton("🔙 رجوع", callback_data=f"subject_{subject}")]]
+            await query.edit_message_text(f"📚 {SUBJECT_NAMES[subject]} - {CATEGORY_NAMES[category]}\n\nلسه ما في ملفات هنا.", reply_markup=InlineKeyboardMarkup(keyboard))
             return
         keyboard = []
         for i, (lec_id, title, file_id) in enumerate(lectures, 1):
-            keyboard.append([
-                InlineKeyboardButton(f"{i}/ {title}", callback_data=f"lec_{lec_id}"),
-                InlineKeyboardButton("🗑️", callback_data=f"del_{lec_id}")
-            ])
-        keyboard.append([InlineKeyboardButton("🔙 رجوع", callback_data="materials")])
-        await query.edit_message_text(f"📚 {SUBJECT_NAMES[subject]}:", reply_markup=InlineKeyboardMarkup(keyboard))
+            row = [InlineKeyboardButton(f"{i}/ {title}", callback_data=f"lec_{lec_id}")]
+            # زر الحذف للادمن بس
+            if query.from_user.id == ADMIN_ID:
+                row.append(InlineKeyboardButton("🗑️", callback_data=f"del_{lec_id}"))
+            keyboard.append(row)
+        keyboard.append([InlineKeyboardButton("🔙 رجوع", callback_data=f"subject_{subject}")])
+        await query.edit_message_text(f"📚 {SUBJECT_NAMES[subject]} - {CATEGORY_NAMES[category]}:", reply_markup=InlineKeyboardMarkup(keyboard))
         return
     if data.startswith("del_"):
         lec_id = int(data.replace("del_", ""))
         delete_lecture(lec_id)
-        await query.edit_message_text("✅ اتمسحت المحاضرة.\n\nاكتب /start عشان ترجع تشوف القائمة.")
+        await query.edit_message_text("✅ اتمسحت.\n\nاكتب /start عشان ترجع تشوف القائمة.")
         return
     if data.startswith("lec_"):
         lec_id = int(data.replace("lec_", ""))
         lec = get_lecture(lec_id)
         if lec:
-            title, file_id, file_type = lec
+            title, file_id, file_type, category = lec
+            emoji = CATEGORY_EMOJI.get(category, "🎬")
             try:
                 if file_type == "animation":
-                    await context.bot.send_animation(chat_id=query.message.chat_id, animation=file_id, caption=f"🎬 {title}")
+                    await context.bot.send_animation(chat_id=query.message.chat_id, animation=file_id, caption=f"{emoji} {title}")
                 elif file_type == "document":
-                    await context.bot.send_document(chat_id=query.message.chat_id, document=file_id, caption=f"🎬 {title}")
+                    await context.bot.send_document(chat_id=query.message.chat_id, document=file_id, caption=f"{emoji} {title}")
                 else:
-                    await context.bot.send_video(chat_id=query.message.chat_id, video=file_id, caption=f"🎬 {title}")
+                    await context.bot.send_video(chat_id=query.message.chat_id, video=file_id, caption=f"{emoji} {title}")
             except:
-                await context.bot.send_document(chat_id=query.message.chat_id, document=file_id, caption=f"🎬 {title}")
+                await context.bot.send_document(chat_id=query.message.chat_id, document=file_id, caption=f"{emoji} {title}")
         return
 
 def extract_file(msg):
@@ -191,11 +228,12 @@ async def on_any_update(update: Update, context: ContextTypes.DEFAULT_TYPE):
     else:
         subject = get_subject_from_title(msg.chat.title or "")
     title = (msg.caption or "محاضرة بدون اسم").split("\n")[0].strip()
-    save_lecture(subject, title, file_id, file_type)
-    print(f"✅ اتحفظت: {title} في {subject}")
+    category = get_category_from_title(title)
+    save_lecture(subject, title, file_id, file_type, category)
+    print(f"✅ اتحفظت: {title} في {subject} / {category}")
     if not is_channel:
         try:
-            await msg.reply_text(f"✅ اتحفظت في {SUBJECT_NAMES[subject]}: {title}")
+            await msg.reply_text(f"✅ اتحفظت في {SUBJECT_NAMES[subject]} - {CATEGORY_NAMES[category]}: {title}")
         except:
             pass
 
