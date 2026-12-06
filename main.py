@@ -11,6 +11,8 @@ def get_subject_from_title(title):
     if not title:
         return "admin"
     t = title.lower()
+    if "عام" in t or "general" in t:
+        return "general"
     if "ادارة" in t or "إدارة" in t:
         return "admin"
     if "اتصال" in t:
@@ -31,7 +33,7 @@ def get_category_from_title(title):
         return "exam"
     return "lecture"
 
-SUBJECT_NAMES = {"admin": "مبادئ الإدارة", "communication": "مهارات الاتصال", "english": "اللغة الإنجليزية"}
+SUBJECT_NAMES = {"admin": "مبادئ الإدارة", "communication": "مهارات الاتصال", "english": "اللغة الإنجليزية", "general": "📂 عام"}
 CATEGORY_NAMES = {"lecture": "🎬 محاضرات", "sheet": "📄 شيتات", "reference": "📚 مراجع", "exam": "📝 امتحانات"}
 CATEGORY_EMOJI = {"lecture": "🎬", "sheet": "📄", "reference": "📚", "exam": "📝"}
 
@@ -118,7 +120,12 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await query.answer()
     data = query.data
     if data == "materials":
-        keyboard = [[InlineKeyboardButton("📘 مبادئ الإدارة", callback_data="subject_admin")],[InlineKeyboardButton("📗 مهارات الاتصال", callback_data="subject_communication")],[InlineKeyboardButton("📙 اللغة الإنجليزية", callback_data="subject_english")]]
+        keyboard = [
+            [InlineKeyboardButton("📘 مبادئ الإدارة", callback_data="subject_admin")],
+            [InlineKeyboardButton("📗 مهارات الاتصال", callback_data="subject_communication")],
+            [InlineKeyboardButton("📙 اللغة الإنجليزية", callback_data="subject_english")],
+            [InlineKeyboardButton("📂 عام", callback_data="subject_general")],
+        ]
         await query.edit_message_text("اختر المادة:", reply_markup=InlineKeyboardMarkup(keyboard))
         return
     if data == "users_count":
@@ -141,7 +148,6 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await query.edit_message_text(f"📚 {SUBJECT_NAMES[subject]}\n\nاختر القسم:", reply_markup=InlineKeyboardMarkup(keyboard))
         return
     if data.startswith("cat_"):
-        # cat_admin_lecture
         parts = data.replace("cat_", "").rsplit("_", 1)
         subject, category = parts[0], parts[1]
         lectures = get_lectures(subject, category)
@@ -152,7 +158,6 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
         keyboard = []
         for i, (lec_id, title, file_id) in enumerate(lectures, 1):
             row = [InlineKeyboardButton(f"{i}/ {title}", callback_data=f"lec_{lec_id}")]
-            # زر الحذف للادمن بس
             if query.from_user.id == ADMIN_ID:
                 row.append(InlineKeyboardButton("🗑️", callback_data=f"del_{lec_id}"))
             keyboard.append(row)
@@ -222,13 +227,25 @@ async def on_any_update(update: Update, context: ContextTypes.DEFAULT_TYPE):
     file_id, file_type = extract_file(msg)
     if not file_id:
         return
-    print(f"📩 وصل فيديو من {'قناة' if is_channel else msg.chat.type} - {msg.chat.title}")
-    if msg.chat.type == "private":
+    print(f"📩 وصل ملف من {'قناة' if is_channel else msg.chat.type} - {msg.chat.title}")
+    title = (msg.caption or "محاضرة بدون اسم").split("\n")[0].strip()
+    category = get_category_from_title(title)
+
+    # تحديد المادة
+    title_lower = title.lower()
+    if "عام" in title_lower or "general" in title_lower:
+        subject = "general"
+        if category == "lecture":
+            category = "sheet"
+    elif msg.chat.type == "private":
         subject = "admin"
     else:
         subject = get_subject_from_title(msg.chat.title or "")
-    title = (msg.caption or "محاضرة بدون اسم").split("\n")[0].strip()
-    category = get_category_from_title(title)
+
+    # لو المجموعة عام وما كتب نوع، اعتبرو شيت
+    if subject == "general" and category == "lecture":
+        category = "sheet"
+
     save_lecture(subject, title, file_id, file_type, category)
     print(f"✅ اتحفظت: {title} في {subject} / {category}")
     if not is_channel:
