@@ -97,6 +97,18 @@ def delete_lecture(lec_id):
     conn.commit()
     conn.close()
 
+async def notify_new_lecture(context, subject, category, title):
+    users = get_users()
+    text = f"📢 ملف جديد!\n\n📚 {SUBJECT_NAMES[subject]} - {CATEGORY_NAMES[category]}\n📌 {title}\n\nافتح البوت عشان تشوفو 👇"
+    keyboard = [[InlineKeyboardButton("📚 افتح البوت", callback_data="materials")]]
+    for uid in users:
+        if uid == ADMIN_ID:
+            continue
+        try:
+            await context.bot.send_message(chat_id=uid, text=text, reply_markup=InlineKeyboardMarkup(keyboard))
+        except:
+            pass
+
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user = update.message.from_user
     save_user(user.id, user.username, user.first_name)
@@ -231,7 +243,6 @@ async def on_any_update(update: Update, context: ContextTypes.DEFAULT_TYPE):
     title = (msg.caption or "محاضرة بدون اسم").split("\n")[0].strip()
     category = get_category_from_title(title)
 
-    # تحديد المادة
     title_lower = title.lower()
     if "عام" in title_lower or "general" in title_lower:
         subject = "general"
@@ -242,12 +253,15 @@ async def on_any_update(update: Update, context: ContextTypes.DEFAULT_TYPE):
     else:
         subject = get_subject_from_title(msg.chat.title or "")
 
-    # لو المجموعة عام وما كتب نوع، اعتبرو شيت
     if subject == "general" and category == "lecture":
         category = "sheet"
 
     save_lecture(subject, title, file_id, file_type, category)
     print(f"✅ اتحفظت: {title} في {subject} / {category}")
+
+    # إشعار لكل المستخدمين
+    await notify_new_lecture(context, subject, category, title)
+
     if not is_channel:
         try:
             await msg.reply_text(f"✅ اتحفظت في {SUBJECT_NAMES[subject]} - {CATEGORY_NAMES[category]}: {title}")
